@@ -17,6 +17,13 @@
 
 volatile int panicked = 0;
 
+// Weak default: just print raw address.  Overridden by symtab.c when available.
+void __attribute__((weak))
+print_sym(uint64 ra)
+{
+  printf("%p\n", ra);
+}
+
 // lock to avoid interleaving concurrent printf's.
 static struct {
   struct spinlock lock;
@@ -116,12 +123,27 @@ printf(char *fmt, ...)
 }
 
 void
+backtrace(void)
+{
+  printf("backtrace:\n");
+  uint64 fp = r_fp();
+  uint64 bottom = PGROUNDDOWN(fp);
+  uint64 top = bottom + PGSIZE;
+  while (fp >= bottom && fp < top) {
+    uint64 ra = *(uint64*)(fp - 8);
+    print_sym(ra);
+    fp = *(uint64*)(fp - 16);
+  }
+}
+
+void
 panic(char *s)
 {
   pr.locking = 0;
   printf("panic: ");
   printf(s);
   printf("\n");
+  backtrace();
   panicked = 1; // freeze uart output from other CPUs
   for(;;)
     ;

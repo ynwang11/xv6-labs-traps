@@ -119,9 +119,14 @@ endif
 
 LDFLAGS = -z max-page-size=4096
 
-$K/kernel: $(OBJS) $(OBJS_KCSAN) $K/kernel.ld $U/initcode
-	$(LD) $(LDFLAGS) -T $K/kernel.ld -o $K/kernel $(OBJS) $(OBJS_KCSAN)
-	$(OBJDUMP) -S $K/kernel > $K/kernel.asm
+# Two-pass build: first link without symtab, generate symtab.c, then re-link with it.
+$K/kernel: $(OBJS) $(OBJS_KCSAN) $K/kernel.ld $U/initcode $K/mksymtab.sh
+	$(LD) $(LDFLAGS) -T $K/kernel.ld -o $K/kernel.tmp $(OBJS) $(OBJS_KCSAN)
+	$(OBJDUMP) -S $K/kernel.tmp > $K/kernel.asm
+	$K/mksymtab.sh $K/kernel.tmp > $K/symtab.c
+	$(CC) $(CFLAGS) -c -o $K/symtab.o $K/symtab.c
+	$(LD) $(LDFLAGS) -T $K/kernel.ld -o $K/kernel $(OBJS) $(OBJS_KCSAN) $K/symtab.o
+	rm -f $K/kernel.tmp
 	$(OBJDUMP) -t $K/kernel | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $K/kernel.sym
 
 $(OBJS): EXTRAFLAG := $(KCSANFLAG)
@@ -200,7 +205,8 @@ endif
 ifeq ($(LAB),traps)
 UPROGS += \
 	$U/_call\
-	$U/_bttest
+	$U/_bttest\
+	$U/_alarmtest
 endif
 
 ifeq ($(LAB),lazy)
@@ -268,7 +274,8 @@ fs.img: mkfs/mkfs README $(UEXTRA) $(UPROGS)
 clean: 
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*/*.o */*.d */*.asm */*.sym \
-	$U/initcode $U/initcode.out $K/kernel fs.img \
+	$U/initcode $U/initcode.out $K/kernel $K/kernel.tmp fs.img \
+	$K/symtab.c $K/symtab.o \
 	mkfs/mkfs .gdbinit \
         $U/usys.S \
 	$(UPROGS) \

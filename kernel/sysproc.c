@@ -57,6 +57,7 @@ sys_sleep(void)
   argint(0, &n);
   if(n < 0)
     n = 0;
+  backtrace();
   acquire(&tickslock);
   ticks0 = ticks;
   while(ticks - ticks0 < n){
@@ -77,6 +78,32 @@ sys_kill(void)
 
   argint(0, &pid);
   return kill(pid);
+}
+
+uint64
+sys_sigalarm(void)
+{
+  int n;
+  uint64 fn;
+
+  argint(0, &n);
+  argaddr(1, &fn);
+
+  struct proc *p = myproc();
+  p->alarm_interval = n;
+  p->alarm_handler = fn;
+  p->alarm_ticks = 0;
+
+  return 0;
+}
+
+uint64
+sys_sigreturn(void)
+{
+  struct proc *p = myproc();
+  *(p->trapframe) = p->alarm_trapframe;
+  p->alarm_ongoing = 0;
+  return p->trapframe->a0;
 }
 
 // return how many clock tick interrupts have occurred
